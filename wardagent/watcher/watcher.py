@@ -4,23 +4,39 @@ It does cheap screening only. It never decides risk. Flagged patients go to the 
 with the reasons attached. Unflagged patients still go through every `heartbeat` hours,
 so nobody is silently skipped.
 
+Screening uses two kinds of rule:
+  danger rules    a vital is in a dangerous range for anyone (e.g. SBP <= 100)
+  baseline rules  a vital has moved a lot from this patient's own baseline, taken as the
+                  median of their first 3 readings (so a chronically abnormal patient is not
+                  flagged all day, and a patient who is dropping from a normal start is)
+
+A vital only raises a flag when the reading is confirmed: the previous reading of the same
+vital must be in a flagged zone too, or a second vital must be off at the same time. This stops
+single glitches from paging anyone.
+Lab values and altered mentation are not confirmed, because labs only arrive every few hours.
+A lab result raises its flag only in the hour it arrives, not for the hours after.
+
 All thresholds live in THRESHOLDS so the team can tune them in one place.
+Measure the effect with: python -m wardagent.watcher
 """
 from dataclasses import dataclass
+from statistics import median
 from typing import Iterator, Optional
 
 from wardagent.contracts import PatientHistory
 from wardagent.simulator import WardSimulator
 
 THRESHOLDS = {
-    "hr_high": 100, "rr_high": 20, "sbp_low": 110, "spo2_low": 94,
-    "temp_high": 38.0, "temp_low": 36.0, "lactate_high": 2.0,
-    "wbc_high": 12.0, "wbc_low": 4.0,
-    # change over the last 2 hours
-    "hr_rise": 15, "rr_rise": 4, "sbp_drop": 15, "temp_rise": 1.0,
-    "max_missing_vitals": 3,
+    # dangerous for anyone
+    "hr_danger": 120, "rr_danger": 24, "sbp_danger": 100, "spo2_danger": 90,
+    "temp_high_danger": 38.5, "temp_low_danger": 35.5,
+    # change from the patient's own baseline
+    "hr_rise": 12, "rr_rise": 3, "sbp_drop": 15, "spo2_drop": 3, "temp_shift": 1.0,
+    # labs
+    "lactate_high": 2.0, "wbc_high": 12.0, "wbc_low": 4.0,
 }
-TREND_LOOKBACK = 2
+VITAL_KEYS = ("hr", "rr", "sbp", "temp", "spo2")
+BASELINE_READINGS = 3
 
 
 @dataclass
@@ -35,54 +51,82 @@ class WatchEvent:
         return self.reasons != ["heartbeat"]
 
 
-def _latest(readings, key: str) -> Optional[float]:
-    return getattr(readings[-1].vitals, key) if readings else None
+def _baseline(vit, key: str) -> Optional[float]:
+    vals = [getattr(r.vitals, key) for r in vit[:BASELINE_READINGS]]
+    vals = [v for v in vals if v is not None]
+    return median(vals) if vals else None
 
 
-def _earlier(readings, key: str, back: int) -> Optional[float]:
-    return getattr(readings[-1 - back].vitals, key) if len(readings) > back else None
+def _zone(key: str, v: float, base: Optional[float], th: dict) -> Optional[str]:
+    """Name the zone this value is in, or None if it looks fine."""
+    if key == "hr":
+        if v >= th["hr_danger"]:
+            return "hr_high"
+        if base is not None and v - base >= th["hr_rise"]:
+            return "hr_up"
+    elif key == "rr":
+        if v >= th["rr_danger"]:
+            return "rr_high"
+        if base is not None and v - base >= th["rr_rise"]:
+            return "rr_up"
+    elif key == "sbp":
+        if v <= th["sbp_danger"]:
+            return "sbp_low"
+        if base is not None and base - v >= th["sbp_drop"]:
+            return "sbp_down"
+    elif key == "spo2":
+        if v <= th["spo2_danger"]:
+            return "spo2_low"
+        if base is not None and base - v >= th["spo2_drop"]:
+            return "spo2_down"
+    elif key == "temp":
+        if v >= th["temp_high_danger"]:
+            return "temp_high"
+        if v <= th["temp_low_danger"]:
+            return "temp_low"
+        if base is not None and v - base >= th["temp_shift"]:
+            return "temp_up"
+        if base is not None and base - v >= th["temp_shift"]:
+            return "temp_down"
+    return None
 
 
 def screen(history: PatientHistory, th: dict = THRESHOLDS) -> list[str]:
     """Return the reasons this patient needs attention right now (empty list if none)."""
-    reasons = []
     vit = history.vitals
     if not vit:
         return ["no_data"]
+    reasons = []
 
-    now = vit[-1]
-    values = {k: getattr(now.vitals, k) for k in ("hr", "rr", "sbp", "temp", "spo2")}
-    if sum(v is None for v in values.values()) >= th["max_missing_vitals"]:
+    blind = lambda r: all(getattr(r.vitals, k) is None for k in VITAL_KEYS)
+    if len(vit) >= 2 and blind(vit[-1]) and blind(vit[-2]):
         reasons.append("data_gap")
 
-    def check(key, cond, label):
-        v = values[key]
-        if v is not None and cond(v):
-            reasons.append(label)
+    pending, confirmed = {}, {}
+    for key in VITAL_KEYS:
+        latest = getattr(vit[-1].vitals, key)
+        if latest is None:
+            continue
+        base = _baseline(vit, key)
+        zone = _zone(key, latest, base, th)
+        if zone is None:
+            continue
+        pending[key] = zone
+        earlier = [getattr(r.vitals, key) for r in vit[:-1] if getattr(r.vitals, key) is not None]
+        if not earlier or _zone(key, earlier[-1], base, th) is not None:
+            confirmed[key] = zone
+    # two vitals off at the same time confirm each other, a lone glitch does not
+    reasons.extend((pending if len(pending) >= 2 else confirmed).values())
 
-    check("hr", lambda v: v >= th["hr_high"], "hr_high")
-    check("rr", lambda v: v >= th["rr_high"], "rr_high")
-    check("sbp", lambda v: v <= th["sbp_low"], "sbp_low")
-    check("spo2", lambda v: v <= th["spo2_low"], "spo2_low")
-    check("temp", lambda v: v >= th["temp_high"], "temp_high")
-    check("temp", lambda v: v <= th["temp_low"], "temp_low")
-    if now.altered_mentation:
+    if vit[-1].altered_mentation:
         reasons.append("altered_mentation")
 
-    if history.labs:
+    if history.labs and history.labs[-1].t == vit[-1].t:  # only in the hour a new result arrives
         lab = history.labs[-1].labs
         if lab.lactate is not None and lab.lactate >= th["lactate_high"]:
             reasons.append("lactate_high")
         if lab.wbc is not None and (lab.wbc >= th["wbc_high"] or lab.wbc <= th["wbc_low"]):
             reasons.append("wbc_abnormal")
-
-    for key, delta, label, sign in (
-        ("hr", th["hr_rise"], "hr_rising", 1), ("rr", th["rr_rise"], "rr_rising", 1),
-        ("sbp", th["sbp_drop"], "sbp_falling", -1), ("temp", th["temp_rise"], "temp_rising", 1),
-    ):
-        a, b = _earlier(vit, key, TREND_LOOKBACK), values[key]
-        if a is not None and b is not None and sign * (b - a) >= delta:
-            reasons.append(label)
     return reasons
 
 

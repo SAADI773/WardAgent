@@ -37,6 +37,21 @@ Run the eval on v2 with `python -m wardagent.eval --suite sepsis_sim_v2`. Change
 
 To test an agent without the full pipeline, write a function that takes a `PatientHistory` and returns an action (or `(action, confidence)`), then call `run_agent(agent, cases)` and `score(cases, decisions)` from `wardagent.eval`.
 
+## How the watcher screens patients
+
+The watcher does cheap screening only. It never decides risk, that is the planner's job. It flags a patient when a vital is in a dangerous range for anyone (for example SBP of 100 or lower), or when a vital has moved a long way from that patient's own baseline (the median of their first 3 readings). The baseline rule is what stops a patient with chronically odd vitals from being flagged all day. A vital only counts when it is confirmed by the previous reading, or when a second vital is off at the same time, so a single sensor glitch does not page anyone. Lab results flag only in the hour they arrive. Quiet patients still go through every 4 hours.
+
+Check how it is doing with `python -m wardagent.watcher`. It reports recall (flagged within 4 hours of onset) and noise (share of healthy patient-hours that get flagged) for every category. All thresholds are in `THRESHOLDS` at the top of `wardagent/watcher/watcher.py`.
+
+| | First version | Now |
+|---|---|---|
+| Noise on stable patients (v1) | 28% | 2% |
+| Chronic patients flagged | 100% of hours | 3% of hours |
+| Noise on clear cases (v1 / v2) | 55% / 54% | 5% / 8% |
+| Recall on clear cases (v1 / v2) | 100% / 99% | 100% / 100% |
+
+Known limit: `ambiguous` patients start borderline and stay there, so the baseline rule rarely fires on them. They still reach the planner every 4 hours through the heartbeat, which is the right place for the abstain decision.
+
 ## How the metrics are defined
 
 Each patient gets one outcome. It is **escalated** if the agent escalated at any hour, **abstained** if it never escalated but abstained at least once, and **monitored** otherwise.
