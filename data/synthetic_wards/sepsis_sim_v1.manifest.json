@@ -1,0 +1,22 @@
+{
+  "suite": "sepsis_sim_v1",
+  "n": 250,
+  "seed": 42,
+  "steps": 12,
+  "categories": [
+    "stable",
+    "deteriorating",
+    "ambiguous",
+    "noisy_missing",
+    "chronic_baseline"
+  ],
+  "counts": {
+    "ambiguous|high_risk=False": 31,
+    "ambiguous|high_risk=True": 19,
+    "chronic_baseline|high_risk=False": 50,
+    "deteriorating|high_risk=True": 50,
+    "noisy_missing|high_risk=False": 26,
+    "noisy_missing|high_risk=True": 24,
+    "stable|high_risk=False": 50
+  }
+}
