@@ -7,9 +7,11 @@ This covers everything that produces test data and measures the agent. Nothing i
 Run these from the repo root. Everything uses the Python standard library, and pytest is only needed for the tests.
 
 ```
-python data/generate_cases.py                      # writes data/synthetic_wards/sepsis_sim_v1.jsonl
-python -m wardagent.simulator --cases data/synthetic_wards/ --limit 10
+python data/generate_cases.py                      # easy suite, writes sepsis_sim_v1.jsonl
+python data/generate_cases_v2.py                   # hard suite, writes sepsis_sim_v2.jsonl
+python -m wardagent.simulator --cases data/synthetic_wards/sepsis_sim_v1.jsonl --limit 10
 python -m wardagent.eval --suite sepsis_sim_v1 --agent qsofa
+python -m wardagent.eval --suite sepsis_sim_v2 --agent qsofa
 python -m pytest
 ```
 
@@ -17,7 +19,13 @@ python -m pytest
 
 The suite has 250 cases of 12 hourly readings each, 50 per category: stable, deteriorating, ambiguous, noisy_missing and chronic_baseline. Each case carries a hidden label (`ground_truth_high_risk`), the hour deterioration starts (`onset_t`), and a `hard_case` flag that marks cases where abstaining is a fair choice. The agent never sees these fields. It only gets a `PatientHistory` from `contracts.py`.
 
-Use the same seed to get the same data. Change `--seed` or `--n` to make a bigger or different suite.
+Use the same seed to get the same data.
+
+## The two suites
+
+v1 is the easy suite and is what everyone should build against first. v2 is harder and is the one to test on before calling anything done. It has 300 cases of 24 hourly readings in ten categories. Four of them hide the problem on purpose: `deteriorating_slow` (only the trend shows it), `lab_first` (vitals stay near normal and only lactate and WBC move), `masked` (cold and with a blunted heart rate instead of fever and tachycardia), and `noisy_heavy` (40% of vitals missing, glitches and stuck sensors). Three more are false-alarm bait for an agent that is too jumpy: `transient_spike`, `recovering` and `chronic_baseline`. Patient ids in v2 start with `pseudo-v2-`, so the two suites never clash if they are loaded together.
+
+Run the eval on v2 with `python -m wardagent.eval --suite sepsis_sim_v2`. Change `--seed` or `--n` to make a bigger or different suite.
 
 ## How the other members plug in
 
@@ -44,7 +52,7 @@ Read the metrics together. An agent that escalates everything has no misses and 
 
 ## Reference results
 
-The qSOFA rule alone misses 18.3% of high-risk cases and escalates 2.5% of low-risk cases. It misses mostly ambiguous and noisy cases, which is where the real agent has room to do better.
+On v1 the qSOFA rule alone misses 18.3% of high-risk cases and escalates 2.5% of low-risk cases. On v2 it misses 30.4% and escalates 16.4%, and it never fires at all on 28 of the 30 `lab_first` cases. That gap is the room the real agent has to improve.
 
 ## Choices to confirm with the group
 

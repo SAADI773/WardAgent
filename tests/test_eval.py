@@ -39,7 +39,7 @@ def test_escalation_beats_abstention_in_same_case():
 
 
 def test_reference_agents_on_the_suite():
-    cases = load_cases("data/synthetic_wards/")
+    cases = load_cases("data/synthetic_wards/sepsis_sim_v1.jsonl")
     never = score(cases, run_agent(never_escalate, cases))["metrics"]
     always = score(cases, run_agent(always_escalate, cases))["metrics"]
     assert never["missed_high_risk_rate"] == 1.0 and never["false_escalation_rate"] == 0.0

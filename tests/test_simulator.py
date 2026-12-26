@@ -2,7 +2,7 @@ import pytest
 
 from wardagent.simulator import WardSimulator, load_cases
 
-DATA = "data/synthetic_wards/"
+DATA = "data/synthetic_wards/sepsis_sim_v1.jsonl"
 
 
 @pytest.fixture(scope="module")

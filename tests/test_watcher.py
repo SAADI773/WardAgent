@@ -2,7 +2,7 @@ from wardagent.eval.baselines import qsofa_score
 from wardagent.simulator import WardSimulator, history_at, load_cases
 from wardagent.watcher import Watcher, screen
 
-cases = load_cases("data/synthetic_wards/")
+cases = load_cases("data/synthetic_wards/sepsis_sim_v1.jsonl")
 
 
 def test_heartbeat_covers_quiet_patients():
