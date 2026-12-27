@@ -1,0 +1,33 @@
+{
+  "suite": "sepsis_sim_v2",
+  "n": 300,
+  "seed": 42,
+  "steps": 24,
+  "categories": [
+    "stable",
+    "chronic_baseline",
+    "deteriorating_fast",
+    "deteriorating_slow",
+    "lab_first",
+    "masked",
+    "transient_spike",
+    "recovering",
+    "ambiguous",
+    "noisy_heavy"
+  ],
+  "hard_cases": 150,
+  "counts": {
+    "ambiguous|high_risk=False": 14,
+    "ambiguous|high_risk=True": 16,
+    "chronic_baseline|high_risk=False": 30,
+    "deteriorating_fast|high_risk=True": 30,
+    "deteriorating_slow|high_risk=True": 30,
+    "lab_first|high_risk=True": 30,
+    "masked|high_risk=True": 30,
+    "noisy_heavy|high_risk=False": 18,
+    "noisy_heavy|high_risk=True": 12,
+    "recovering|high_risk=False": 30,
+    "stable|high_risk=False": 30,
+    "transient_spike|high_risk=False": 30
+  }
+}
